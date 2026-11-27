@@ -74,11 +74,11 @@ label{font-size:13px;color:var(--mute);display:grid;gap:4px}
 {
 const DEFAULTS={lo:13,hi:17.5,range:360,channels:[
   {id:'3599859',key:'5A8F1KFCD0AKLP0Q',name:'Plzeň – várka 1',beer:'1',air:'2'},
-  {id:'3139976',key:'DCJSXDYALX3XCJK1',name:'Kanál 2',beer:'1',air:'2'}
+  {id:'3139976',key:'DCJSXDYALX3XCJK1',name:'Místnost',beer:'1',air:'2',kind:'env'}
 ]};
 let cfg;
-try{cfg=JSON.parse(localStorage.getItem('kvasak2'))||DEFAULTS}catch(e){cfg=DEFAULTS}
-const save=()=>{try{localStorage.setItem('kvasak2',JSON.stringify(cfg))}catch(e){}};
+try{cfg=JSON.parse(localStorage.getItem('kvasak3'))||DEFAULTS}catch(e){cfg=DEFAULTS}
+const save=()=>{try{localStorage.setItem('kvasak3',JSON.stringify(cfg))}catch(e){}};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=v=>v==null||isNaN(v)?'–':v.toFixed(1).replace('.',',');
 const RANGES=[[60,'1 h'],[360,'6 h'],[1440,'24 h'],[4320,'3 dny'],[10080,'7 dní']];
@@ -107,10 +107,10 @@ function trend(pts,key){
   const m=Math.max(1,Math.round((last.t-ref.t)/60e3));
   return `${d>0.05?'↑':d<-0.05?'↓':'→'} ${d>0?'+':''}${fmt(d)} °C za ${m} min`;
 }
-function chart(svg,pts){
+function chart(svg,pts,env){
   const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
   const P={l:34,r:8,t:10,b:22};
-  const vals=pts.flatMap(p=>[p.b,p.a]).filter(v=>!isNaN(v)).concat([cfg.lo,cfg.hi]);
+  const vals=(env?pts.map(p=>p.b):pts.flatMap(p=>[p.b,p.a])).filter(v=>!isNaN(v)).concat(env?[]:[cfg.lo,cfg.hi]);
   if(!pts.length){svg.innerHTML=`<text x="${W/2}" y="${H/2}" fill="#b5a48c" text-anchor="middle" font-size="14">Žádná data v tomto období</text>`;return}
   let y0=Math.floor(Math.min(...vals)-0.5),y1=Math.ceil(Math.max(...vals)+0.5);
   const t0=pts[0].t,t1=Math.max(pts[pts.length-1].t,t0+1);
@@ -119,8 +119,8 @@ function chart(svg,pts){
   const step=(y1-y0)>8?2:1;let g='';
   for(let v=y0;v<=y1;v+=step)g+=`<line x1="${P.l}" x2="${W-P.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#3a2f22"/><text x="${P.l-6}" y="${Y(v)+4}" fill="#b5a48c" font-size="11" text-anchor="end">${v}</text>`;
   const tl=[t0,(t0+t1)/2,t1].map((t,i)=>{const d=new Date(t);return`<text x="${X(t)}" y="${H-4}" fill="#b5a48c" font-size="11" text-anchor="${['start','middle','end'][i]}">${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}</text>`}).join('');
-  svg.innerHTML=`<rect x="${P.l}" width="${W-P.l-P.r}" y="${Y(cfg.hi)}" height="${Y(cfg.lo)-Y(cfg.hi)}" fill="#6fcf8b" opacity=".08"/>${g}${W>320?tl:''}
-  <path d="${path('a')}" fill="none" stroke="#6cb8f0" stroke-width="1.5" opacity=".8"/>
+  svg.innerHTML=(env?'':`<rect x="${P.l}" width="${W-P.l-P.r}" y="${Y(cfg.hi)}" height="${Y(cfg.lo)-Y(cfg.hi)}" fill="#6fcf8b" opacity=".08"/>`)+`${g}${W>320?tl:''}
+  ${env?'':`<path d="${path('a')}" fill="none" stroke="#6cb8f0" stroke-width="1.5" opacity=".8"/>`}
   <path d="${path('b')}" fill="none" stroke="#f2a93b" stroke-width="2.5"/>`;
 }
 function render(){
@@ -129,17 +129,18 @@ function render(){
     if(!d)return`<section class="card"><div class="top"><h2>${esc(ch.name)}</h2></div><p class="sub">Načítám…</p></section>`;
     if(d.err)return`<section class="card"><div class="top"><h2>${esc(ch.name)}</h2></div><p class="err">Nepodařilo se načíst data (${esc(d.err)}). Zkontroluj číslo kanálu a read klíč v nastavení.</p></section>`;
     const p=d.pts,last=p[p.length-1]||{},age=last.t?Date.now()-last.t:Infinity;
-    const [cls,msg]=status(last.b,age);
+    const env=ch.kind==='env';
+    const [cls,msg]=env?(age>15*60e3?['s-off','Žádná nová data přes 15 minut – zkontroluj čidlo a Wi-Fi.']:['','']):status(last.b,age);
     const fb=d.meta['field'+ch.beer]||'Pivo',fa=d.meta['field'+ch.air]||'Okolí';
     return`<section class="card"><div class="top"><h2>${esc(ch.name)}</h2><span class="sub">${last.t?new Date(last.t).toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'}):''}</span></div>
-    <div class="big"><div class="tile"><div class="l">🍺 Pivo · ${esc(fb)}</div><div class="v" style="color:var(--amber)">${fmt(last.b)}<span style="font-size:.45em"> °C</span></div><div class="tr">${esc(trend(p,'b'))}</div></div>
-    <div class="tile small"><div class="l">🌡️ Okolí · ${esc(fa)}</div><div class="v" style="color:var(--cold)">${fmt(last.a)}<span style="font-size:.5em"> °C</span></div><div class="tr">${esc(trend(p,'a'))}</div></div></div>
-    <div class="status ${cls}">${esc(msg)}</div>
-    <div class="fig"><svg data-i="${i}" role="img" aria-label="Graf teplot"></svg></div>
-    <div class="legend"><span><i class="dot" style="background:#f2a93b"></i>Pivo</span><span><i class="dot" style="background:#6cb8f0"></i>Okolí</span><span><i class="dot" style="background:#6fcf8b55"></i>Cíl ${fmt(cfg.lo)}–${fmt(cfg.hi)} °C</span></div>
+    <div class="big"><div class="tile"><div class="l">${env?'🌡️ Teplota':'🍺 Pivo'} · ${esc(fb)}</div><div class="v" style="color:var(--amber)">${fmt(last.b)}<span style="font-size:.45em"> °C</span></div><div class="tr">${esc(trend(p,'b'))}</div></div>
+    <div class="tile small"><div class="l">${env?'💧 Vlhkost':'🌡️ Okolí'} · ${esc(fa)}</div><div class="v" style="color:var(--cold)">${env?Math.round(last.a)||'–':fmt(last.a)}<span style="font-size:.5em"> ${env?'%':'°C'}</span></div><div class="tr">${esc(env?trend(p,'a').replace(/°C/,'%'):trend(p,'a'))}</div></div></div>
+    ${msg?`<div class="status ${cls}">${esc(msg)}</div>`:''}
+    <div class="fig"><svg data-i="${i}" data-env="${env?1:0}" role="img" aria-label="Graf teplot"></svg></div>
+    <div class="legend">${env?'<span><i class="dot" style="background:#f2a93b"></i>Teplota °C</span>':`<span><i class="dot" style="background:#f2a93b"></i>Pivo</span><span><i class="dot" style="background:#6cb8f0"></i>Okolí</span><span><i class="dot" style="background:#6fcf8b55"></i>Cíl ${fmt(cfg.lo)}–${fmt(cfg.hi)} °C</span>`}</div>
     </section>`}).join('')+
     `<div class="ranges">${RANGES.map(([m,l])=>`<button data-r="${m}" aria-pressed="${m==cfg.range}">${l}</button>`).join('')}</div>`;
-  cards.querySelectorAll('svg[data-i]').forEach(s=>{const d=data[s.dataset.i];chart(s,d.pts)});
+  cards.querySelectorAll('svg[data-i]').forEach(s=>{const d=data[s.dataset.i];chart(s,d.pts,s.dataset.env==='1')});
 }
 async function refresh(){
   document.getElementById('upd').textContent='Načítám…';
@@ -149,7 +150,7 @@ async function refresh(){
 }
 cards.addEventListener('click',e=>{const b=e.target.closest('button[data-r]');if(!b)return;cfg.range=+b.dataset.r;save();refresh()});
 document.getElementById('refresh').addEventListener('click',refresh);
-const ro=new ResizeObserver(()=>cards.querySelectorAll('svg[data-i]').forEach(s=>{const d=data[s.dataset.i];if(d)chart(s,d.pts)}));ro.observe(cards);
+const ro=new ResizeObserver(()=>cards.querySelectorAll('svg[data-i]').forEach(s=>{const d=data[s.dataset.i];if(d)chart(s,d.pts,s.dataset.env==='1')}));ro.observe(cards);
 
 function editor(){
   document.getElementById('lo').value=cfg.lo;document.getElementById('hi').value=cfg.hi;
@@ -159,12 +160,13 @@ function editor(){
   <label>Read API klíč<input data-k="key" value="${esc(c.key)}"></label>
   <label>Pole pivo (1–8)<input data-k="beer" inputmode="numeric" value="${esc(c.beer)}"></label>
   <label>Pole okolí (1–8)<input data-k="air" inputmode="numeric" value="${esc(c.air)}"></label>
+  <label>Typ<select data-k="kind"><option value=""${c.kind!=='env'?' selected':''}>Kvašák (pivo + okolí)</option><option value="env"${c.kind==='env'?' selected':''}>Místnost (teplota + vlhkost)</option></select></label>
   <label>&nbsp;<button type="button" data-del="${i}">Odebrat</button></label></div>`).join('');
 }
 document.getElementById('chEdit').addEventListener('click',e=>{const d=e.target.closest('[data-del]');if(!d)return;cfg.channels.splice(+d.dataset.del,1);editor()});
 document.getElementById('addCh').addEventListener('click',()=>{collect();cfg.channels.push({id:'',key:'',name:'Kanál '+(cfg.channels.length+1),beer:'1',air:'2'});editor()});
 function collect(){
-  document.querySelectorAll('#chEdit [data-c]').forEach(r=>{const c=cfg.channels[r.dataset.c];r.querySelectorAll('input[data-k]').forEach(inp=>c[inp.dataset.k]=inp.value.trim())});
+  document.querySelectorAll('#chEdit [data-c]').forEach(r=>{const c=cfg.channels[r.dataset.c];r.querySelectorAll('[data-k]').forEach(inp=>c[inp.dataset.k]=inp.value.trim())});
   const lo=parseFloat(document.getElementById('lo').value),hi=parseFloat(document.getElementById('hi').value);
   if(!isNaN(lo))cfg.lo=lo;if(!isNaN(hi))cfg.hi=hi;
 }
