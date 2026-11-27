@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kvašák">
+<meta name="theme-color" content="#14100b">
+<title>Kvašák – teploty</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: klidný provozní panel u kvašáku, čitelný na první pohled
+   IDEA: teploměr na kvasné lahvi – velké číslo, barva = co udělat
+   PICTURE: velká teplota piva + graf posledních hodin
+   COLOUR/TYPE: tmavé pivní hnědo, jantar, led modrá; Inter
+   LAYOUT: jedna karta na kanál, pod sebou na mobilu */
+:root{color-scheme:dark;--bg:#14100b;--card:#1f1912;--line:#3a2f22;--ink:#f5ecdf;--mute:#b5a48c;
+--amber:#f2a93b;--ok:#6fcf8b;--warn:#f2a93b;--cold:#6cb8f0;--hot:#ef6a4f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;
+padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 16px 6px;max-width:900px;margin:auto}
+h1{font-size:22px;margin:0;font-weight:800}
+.sub{color:var(--mute);font-size:13px}
+button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+main{max-width:900px;margin:auto;padding:8px 16px 40px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.top h2{margin:0;font-size:17px}
+.big{display:grid;grid-template-columns:1.4fr 1fr;gap:12px;margin:14px 0}
+.tile{border-radius:14px;padding:14px;background:#00000033}
+.tile .l{font-size:13px;color:var(--mute)}
+.tile .v{font-size:clamp(40px,12vw,64px);font-weight:800;line-height:1.05;white-space:nowrap}
+.tile.small .v{font-size:clamp(28px,8vw,40px)}
+.tr{font-size:14px;color:var(--mute);white-space:nowrap}
+.status{border-radius:12px;padding:12px 14px;font-weight:600;margin-bottom:12px}
+.s-ok{background:#6fcf8b22;color:var(--ok)}.s-cold{background:#6cb8f022;color:var(--cold)}
+.s-hot{background:#ef6a4f22;color:var(--hot)}.s-warn{background:#f2a93b22;color:var(--warn)}.s-off{background:#ffffff11;color:var(--mute)}
+.fig{position:relative;height:220px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mute);margin-top:6px;flex-wrap:wrap}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.ranges{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.ranges button[aria-pressed=true]{border-color:var(--amber);color:var(--amber)}
+details{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 18px}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0}
+label{font-size:13px;color:var(--mute);display:grid;gap:4px}
+.err{color:var(--hot);font-size:14px}
+@media(prefers-reduced-motion:no-preference){.tile .v{transition:color .4s}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Kvašák</h1><div class="sub" id="upd">Načítám…</div></div>
+  <button id="refresh" aria-label="Obnovit">↻ Obnovit</button>
+</header>
+<main id="cards"></main>
+<main style="padding-top:0">
+<details id="settings">
+  <summary>Nastavení kanálů a hranic</summary>
+  <div id="chEdit"></div>
+  <button id="addCh" type="button">+ Přidat kanál</button>
+  <div class="row">
+    <label>Pivo OK od (°C)<input id="lo" type="number" step="0.5" inputmode="decimal"></label>
+    <label>Pivo OK do (°C)<input id="hi" type="number" step="0.5" inputmode="decimal"></label>
+  </div>
+  <button id="save" type="button">Uložit</button>
+  <p class="sub">Nastavení se ukládá jen v tomto prohlížeči.</p>
+</details>
+</main>
+<script>
+{
+const DEFAULTS={lo:13,hi:17.5,range:360,channels:[
+  {id:'3599859',key:'5A8F1KFCD0AKLP0Q',name:'Plzeň – várka 1',beer:'1',air:'2'}
+]};
+let cfg;
+try{cfg=JSON.parse(localStorage.getItem('kvasak'))||DEFAULTS}catch(e){cfg=DEFAULTS}
+const save=()=>{try{localStorage.setItem('kvasak',JSON.stringify(cfg))}catch(e){}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=v=>v==null||isNaN(v)?'–':v.toFixed(1).replace('.',',');
+const RANGES=[[60,'1 h'],[360,'6 h'],[1440,'24 h'],[4320,'3 dny'],[10080,'7 dní']];
+const cards=document.getElementById('cards');
+const data={};
+
+async function load(ch){
+  const u=`https://api.thingspeak.com/channels/${encodeURIComponent(ch.id)}/feeds.json?minutes=${cfg.range}&results=8000`+(ch.key?`&api_key=${encodeURIComponent(ch.key)}`:'');
+  const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);
+  const j=await r.json();
+  const pts=(j.feeds||[]).map(f=>({t:Date.parse(f.created_at),b:parseFloat(f['field'+ch.beer]),a:parseFloat(f['field'+ch.air])}));
+  return{meta:j.channel||{},pts};
+}
+function status(b,age){
+  if(age>15*60e3)return['s-off','Žádná nová data přes 15 minut – zkontroluj ESP32 a Wi-Fi.'];
+  if(b==null||isNaN(b))return['s-off','Teplota piva zatím neznámá.'];
+  if(b>cfg.hi+1.5)return['s-hot',`Moc teplo (${fmt(b)} °C) – hned přidej led.`];
+  if(b>cfg.hi)return['s-warn',`Nad cílem – přidej nebo vyměň led.`];
+  if(b<cfg.lo)return['s-cold',`Pod ${fmt(cfg.lo)} °C – vyndej led, ať kvasnice nezpomalí.`];
+  return['s-ok','V pořádku – teplota v cílovém rozsahu.'];
+}
+function trend(pts,key){
+  if(pts.length<2)return'';
+  const last=pts[pts.length-1],ref=pts.find(p=>p.t>=last.t-30*60e3)||pts[0];
+  const d=last[key]-ref[key];if(isNaN(d))return'';
+  const m=Math.max(1,Math.round((last.t-ref.t)/60e3));
+  return `${d>0.05?'↑':d<-0.05?'↓':'→'} ${d>0?'+':''}${fmt(d)} °C za ${m} min`;
+}
+function chart(svg,pts){
+  const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
+  const P={l:34,r:8,t:10,b:22};
+  const vals=pts.flatMap(p=>[p.b,p.a]).filter(v=>!isNaN(v)).concat([cfg.lo,cfg.hi]);
+  if(!pts.length){svg.innerHTML=`<text x="${W/2}" y="${H/2}" fill="#b5a48c" text-anchor="middle" font-size="14">Žádná data v tomto období</text>`;return}
+  let y0=Math.floor(Math.min(...vals)-0.5),y1=Math.ceil(Math.max(...vals)+0.5);
+  const t0=pts[0].t,t1=Math.max(pts[pts.length-1].t,t0+1);
+  const X=t=>P.l+(t-t0)/(t1-t0)*(W-P.l-P.r),Y=v=>P.t+(y1-v)/(y1-y0)*(H-P.t-P.b);
+  const path=k=>{let d='',pen=false;for(const p of pts){if(isNaN(p[k])){pen=false;continue}d+=(pen?'L':'M')+X(p.t).toFixed(1)+' '+Y(p[k]).toFixed(1);pen=true}return d};
+  const step=(y1-y0)>8?2:1;let g='';
+  for(let v=y0;v<=y1;v+=step)g+=`<line x1="${P.l}" x2="${W-P.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#3a2f22"/><text x="${P.l-6}" y="${Y(v)+4}" fill="#b5a48c" font-size="11" text-anchor="end">${v}</text>`;
+  const tl=[t0,(t0+t1)/2,t1].map((t,i)=>{const d=new Date(t);return`<text x="${X(t)}" y="${H-4}" fill="#b5a48c" font-size="11" text-anchor="${['start','middle','end'][i]}">${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}</text>`}).join('');
+  svg.innerHTML=`<rect x="${P.l}" width="${W-P.l-P.r}" y="${Y(cfg.hi)}" height="${Y(cfg.lo)-Y(cfg.hi)}" fill="#6fcf8b" opacity=".08"/>${g}${W>320?tl:''}
+  <path d="${path('a')}" fill="none" stroke="#6cb8f0" stroke-width="1.5" opacity=".8"/>
+  <path d="${path('b')}" fill="none" stroke="#f2a93b" stroke-width="2.5"/>`;
+}
+function render(){
+  cards.innerHTML=cfg.channels.map((ch,i)=>{
+    const d=data[i];
+    if(!d)return`<section class="card"><div class="top"><h2>${esc(ch.name)}</h2></div><p class="sub">Načítám…</p></section>`;
+    if(d.err)return`<section class="card"><div class="top"><h2>${esc(ch.name)}</h2></div><p class="err">Nepodařilo se načíst data (${esc(d.err)}). Zkontroluj číslo kanálu a read klíč v nastavení.</p></section>`;
+    const p=d.pts,last=p[p.length-1]||{},age=last.t?Date.now()-last.t:Infinity;
+    const [cls,msg]=status(last.b,age);
+    const fb=d.meta['field'+ch.beer]||'Pivo',fa=d.meta['field'+ch.air]||'Okolí';
+    return`<section class="card"><div class="top"><h2>${esc(ch.name)}</h2><span class="sub">${last.t?new Date(last.t).toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'}):''}</span></div>
+    <div class="big"><div class="tile"><div class="l">🍺 Pivo · ${esc(fb)}</div><div class="v" style="color:var(--amber)">${fmt(last.b)}<span style="font-size:.45em"> °C</span></div><div class="tr">${esc(trend(p,'b'))}</div></div>
+    <div class="tile small"><div class="l">🌡️ Okolí · ${esc(fa)}</div><div class="v" style="color:var(--cold)">${fmt(last.a)}<span style="font-size:.5em"> °C</span></div><div class="tr">${esc(trend(p,'a'))}</div></div></div>
+    <div class="status ${cls}">${esc(msg)}</div>
+    <div class="fig"><svg data-i="${i}" role="img" aria-label="Graf teplot"></svg></div>
+    <div class="legend"><span><i class="dot" style="background:#f2a93b"></i>Pivo</span><span><i class="dot" style="background:#6cb8f0"></i>Okolí</span><span><i class="dot" style="background:#6fcf8b55"></i>Cíl ${fmt(cfg.lo)}–${fmt(cfg.hi)} °C</span></div>
+    </section>`}).join('')+
+    `<div class="ranges">${RANGES.map(([m,l])=>`<button data-r="${m}" aria-pressed="${m==cfg.range}">${l}</button>`).join('')}</div>`;
+  cards.querySelectorAll('svg[data-i]').forEach(s=>{const d=data[s.dataset.i];chart(s,d.pts)});
+}
+async function refresh(){
+  document.getElementById('upd').textContent='Načítám…';
+  await Promise.all(cfg.channels.map(async(ch,i)=>{try{data[i]=await load(ch)}catch(e){data[i]={err:e.message,pts:[]}}}));
+  render();
+  document.getElementById('upd').textContent='Aktualizováno '+new Date().toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'})+' · obnova každou minutu';
+}
+cards.addEventListener('click',e=>{const b=e.target.closest('button[data-r]');if(!b)return;cfg.range=+b.dataset.r;save();refresh()});
+document.getElementById('refresh').addEventListener('click',refresh);
+const ro=new ResizeObserver(()=>cards.querySelectorAll('svg[data-i]').forEach(s=>{const d=data[s.dataset.i];if(d)chart(s,d.pts)}));ro.observe(cards);
+
+function editor(){
+  document.getElementById('lo').value=cfg.lo;document.getElementById('hi').value=cfg.hi;
+  document.getElementById('chEdit').innerHTML=cfg.channels.map((c,i)=>`<div class="row" data-c="${i}">
+  <label>Název<input data-k="name" value="${esc(c.name)}"></label>
+  <label>Channel ID<input data-k="id" inputmode="numeric" value="${esc(c.id)}"></label>
+  <label>Read API klíč<input data-k="key" value="${esc(c.key)}"></label>
+  <label>Pole pivo (1–8)<input data-k="beer" inputmode="numeric" value="${esc(c.beer)}"></label>
+  <label>Pole okolí (1–8)<input data-k="air" inputmode="numeric" value="${esc(c.air)}"></label>
+  <label>&nbsp;<button type="button" data-del="${i}">Odebrat</button></label></div>`).join('');
+}
+document.getElementById('chEdit').addEventListener('click',e=>{const d=e.target.closest('[data-del]');if(!d)return;cfg.channels.splice(+d.dataset.del,1);editor()});
+document.getElementById('addCh').addEventListener('click',()=>{collect();cfg.channels.push({id:'',key:'',name:'Kanál '+(cfg.channels.length+1),beer:'1',air:'2'});editor()});
+function collect(){
+  document.querySelectorAll('#chEdit [data-c]').forEach(r=>{const c=cfg.channels[r.dataset.c];r.querySelectorAll('input[data-k]').forEach(inp=>c[inp.dataset.k]=inp.value.trim())});
+  const lo=parseFloat(document.getElementById('lo').value),hi=parseFloat(document.getElementById('hi').value);
+  if(!isNaN(lo))cfg.lo=lo;if(!isNaN(hi))cfg.hi=hi;
+}
+document.getElementById('save').addEventListener('click',()=>{collect();cfg.channels=cfg.channels.filter(c=>c.id);save();editor();refresh();document.getElementById('settings').open=false});
+editor();refresh();setInterval(refresh,60e3);
+}
+</script>
+</body>
+</html>
