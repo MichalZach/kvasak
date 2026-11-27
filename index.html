@@ -73,11 +73,12 @@ label{font-size:13px;color:var(--mute);display:grid;gap:4px}
 <script>
 {
 const DEFAULTS={lo:13,hi:17.5,range:360,channels:[
-  {id:'3599859',key:'5A8F1KFCD0AKLP0Q',name:'Plzeň – várka 1',beer:'1',air:'2'}
+  {id:'3599859',key:'5A8F1KFCD0AKLP0Q',name:'Plzeň – várka 1',beer:'1',air:'2'},
+  {id:'3139976',key:'DCJSXDYALX3XCJK1',name:'Kanál 2',beer:'1',air:'2'}
 ]};
 let cfg;
-try{cfg=JSON.parse(localStorage.getItem('kvasak'))||DEFAULTS}catch(e){cfg=DEFAULTS}
-const save=()=>{try{localStorage.setItem('kvasak',JSON.stringify(cfg))}catch(e){}};
+try{cfg=JSON.parse(localStorage.getItem('kvasak2'))||DEFAULTS}catch(e){cfg=DEFAULTS}
+const save=()=>{try{localStorage.setItem('kvasak2',JSON.stringify(cfg))}catch(e){}};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=v=>v==null||isNaN(v)?'–':v.toFixed(1).replace('.',',');
 const RANGES=[[60,'1 h'],[360,'6 h'],[1440,'24 h'],[4320,'3 dny'],[10080,'7 dní']];
